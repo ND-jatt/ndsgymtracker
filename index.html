@@ -346,7 +346,7 @@ let PLAN=parsePlan(S.planText);
 
 /* ---------- exercise helpers ---------- */
 const isPlank=n=>/plank/i.test(n);
-const isUni=n=>/single-arm|lateral raises|bulgarian/i.test(n);
+const isUni=n=>/single-arm|lateral raises|bulgarian|incline bench db curls/i.test(n);
 const rangeOf=t=>{const m=String(t).match(/×\s*(\d+)(?:\s*-\s*(\d+))?/);return m?[+m[1],+(m[2]||m[1])]:[6,8]};
 const INC=n=>/lateral/i.test(n)?2.5:5;
 const GRP=n=>/plank|push-up|leg raise|crunch|back ext|ab /i.test(n)?"core":/calf/i.test(n)?"calves":/squat|deadlift|rdl|leg press|leg ext|leg curl|lunge|hip thrust/i.test(n)?"legs":/curl/i.test(n)?"biceps":/pulldown|\brows?\b|pullover|face pull/i.test(n)?"back":/tricep|pushdown|close-grip|skull|dip/i.test(n)?"triceps":/bench|chest|flies|fly|incline press|pec/i.test(n)?"chest":/shoulder press|lateral|delt/i.test(n)?"shoulders":"other";
