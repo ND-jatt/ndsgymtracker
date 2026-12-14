@@ -390,18 +390,24 @@ function titleOf(k,k2){
 }
 
 function lastFor(name){
-  // Prefer the most recent session on the same weekday (e.g. shoulder press on Saturday vs. after chest on Monday);
-  // fall back to the most recent session on any day. A 2-in-1 session counts for both of its days.
-  const ks=[day,day2()].filter(Boolean);
-  let same=null,any=null;
+  // The most recent session with this exercise, on any day (a Monday push day counts for Saturday too, and vice versa).
+  let any=null;
   for(const s of Object.values(S.sessions)){
     if(!before(s))continue;
     const e=(s.ex||[]).find(e=>e.n===name&&e.sets.some(filled));
-    if(!e)continue;
-    if(!any||s.date>any.s.date)any={s,e};
-    if((ks.includes(s.day)||ks.includes(s.day2))&&(!same||s.date>same.s.date))same={s,e};
+    if(e&&(!any||s.date>any.s.date))any={s,e};
   }
-  return same||any;
+  return any;
+}
+function histFor(name,n){
+  // Up to n most recent sessions with this exercise (any day), newest first.
+  const H=[];
+  for(const s of Object.values(S.sessions)){
+    if(!before(s))continue;
+    const e=(s.ex||[]).find(e=>e.n===name&&e.sets.some(filled));
+    if(e)H.push({s,e});
+  }
+  return H.sort((a,b)=>a.s.date<b.s.date?1:a.s.date>b.s.date?-1:0).slice(0,n);
 }
 function bestBefore(name){let b=0;for(const s of Object.values(S.sessions)){if(!before(s))continue;for(const e of s.ex||[])if(e.n===name)for(const t of e.sets)b=Math.max(b,setBest(t))}return b}
 function pick(o){let n=o[0],d="";for(const x of o){const L=lastFor(x);if(L&&L.s.date>d){d=L.s.date;n=x}}return n}
@@ -426,20 +432,44 @@ function homeSlot(name){
   const g=GRP(name);if(g==="other")return -1;
   return P.findIndex(s=>s.o.some(o=>GRP(o)===g));
 }
+/* Working weight: your last 3 sessions of this exercise on any day, combined (newest counts most, 3:2:1).
+   Only main sets count (drop sets don't); single-arm lifts use your weaker side.
+   Starting weight = the heaviest weight you hit the rep range with in either of your last 2 sessions (newest session: within 1 rep counts).
+   ▲ up: you topped the range at that weight, or your combined numbers say the next weight is doable for the bottom of the range
+         (but not if you just tried heavier and fell short).
+   ▼ down: you couldn't hit the range at all, were 2+ reps short, and your combined numbers agree it's too heavy.
+   Otherwise stay. */
+function sessStats(e){
+  const Sx=e.sets.map(s=>{const rs=[s.r,s.r2].filter(has).map(Number);return{w:+s.w||0,r:rs.length?Math.min(...rs):0}}).filter(s=>s.r>0);
+  if(!Sx.length)return null;
+  return{Sx,best:Math.max(...Sx.map(s=>e1(s.w,s.r)))};
+}
+function stepFrom(name,W,dir){
+  // Next / previous weight: use a weight you've actually used on this exercise if it's within 2 steps (cable stacks like 42.5 → 50), else ± the usual step.
+  const inc=INC(name),seen=new Set();
+  for(const s of Object.values(S.sessions))for(const e of s.ex||[])if(e.n===name)for(const t of e.sets)for(const x of [t,...(t.d||[])])[x.w,x.w2].forEach(v=>{if(has(v)&&+v>0)seen.add(+v)});
+  const ws=[...seen].sort((a,b)=>a-b);
+  if(dir>0){const n=ws.find(v=>v>W);return n!=null&&n<=W+2*inc?n:W+inc}
+  const p=[...ws].reverse().find(v=>v<W);return p!=null&&p>=W-2*inc?p:Math.max(inc,W-inc);
+}
 function rec(name,t){
   if(isPlank(name))return null;
-  const L=lastFor(name);if(!L)return null;
-  const [lo,hi]=rangeOf(t);
-  const Sx=L.e.sets.map(s=>{const rs=[s.r,s.r2].filter(has).map(Number);return{w:+s.w||0,r:rs.length?Math.min(...rs):0}}).filter(s=>s.r>0);
-  if(!Sx.length)return null;
-  const ok=Sx.filter(s=>s.r>=lo);
-  if(ok.length){
-    const W=Math.max(...ok.map(s=>s.w)),at=Sx.filter(s=>s.w===W),heavierFail=Sx.some(s=>s.w>W&&s.r<lo);
-    if(W>0&&at.every(s=>s.r>=hi)&&!heavierFail)return{W:W+INC(name),up:true,lo,hi,from:W};
-    return{W,up:false,lo,hi,from:W};
-  }
-  const best=Sx.reduce((a,b)=>b.r>a.r||(b.r===a.r&&b.w>a.w)?b:a);
-  return{W:best.w,up:false,lo,hi,from:best.w};
+  const H=histFor(name,3).map(h=>({...h,st:sessStats(h.e)})).filter(h=>h.st);if(!H.length)return null;
+  const [lo,hi]=rangeOf(t),dates=H.map(h=>h.s.date),R2=H.slice(0,2);
+  // newest session: within 1 rep of the range still counts (e.g. 25×7 on an 8-10 range keeps you at 25)
+  const okW=(h,m)=>{const o=h.st.Sx.filter(s=>s.r>=m);return o.length?Math.max(...o.map(s=>s.w)):null};
+  const oks=R2.map((h,i)=>okW(h,i===0?lo-1:lo)).filter(v=>v!=null),missed=!oks.length,L0=H[0].st.Sx;
+  const W=missed?L0.reduce((a,b)=>b.r>a.r||(b.r===a.r&&b.w>a.w)?b:a).w:Math.max(...oks);
+  if(W<=0)return{W:0,dir:0,up:false,lo,hi,from:0,dates};
+  const src=H.find(h=>h.st.Sx.some(s=>s.w===W))||H[0],atW=src.st.Sx.filter(s=>s.w===W);
+  const wt=[3,2,1].slice(0,H.length),C=H.reduce((a,h,i)=>a+h.st.best*wt[i],0)/wt.reduce((a,b)=>a+b,0);
+  const reps=x=>30*(C/x-1);
+  const nxt=stepFrom(name,W,1),prv=stepFrom(name,W,-1);
+  const failedHeavier=[H[0],src].some(h=>h.st.Sx.some(s=>s.w>W&&s.r<lo));
+  const maxed=atW.every(s=>s.r>=hi);
+  if(!missed&&!failedHeavier&&(maxed||reps(nxt)>=lo))return{W:nxt,dir:1,up:true,lo,hi,from:W,dates};
+  if(missed&&Math.max(...atW.map(s=>s.r))<=lo-2&&reps(W)<lo-1&&prv<W)return{W:prv,dir:-1,up:false,lo,hi,from:W,dates};
+  return{W,dir:0,up:false,lo,hi,from:W,dates};
 }
 function delta(cur,prev,k){
   k=k||"";const W="w"+k,R="r"+k;
@@ -473,7 +503,7 @@ function renderLog(){
     const g=GRP(cur.n),first=g!=="core"&&g!=="other"&&!seen.has(g);seen.add(g);
     const R=rec(cur.n,slot.t),[lo,hi]=rangeOf(slot.t),inc=INC(cur.n),rng=lo===hi?lo:lo+"-"+hi;
     const wu=R&&R.W>0&&first?`<span class="wu">Warm-up: <b>${rnd(R.W*0.5,inc)} × 5-6</b> easy</span>`:first?`<span class="wu">Warm-up: 1 light set × 5-6</span>`:"";
-    const wk=R?`<span>Working: <b>${R.W>0?R.W+" lb":"Bodyweight"} × ${rng}</b>${R.up?` <em class="d up">▲ up from ${R.from}</em>`:` <em class="d eq">same as last</em>`}</span>`:p?"":`<span>Working: pick a weight for ${rng} reps</span>`;
+    const wk=R?`<span>Working: <b>${R.W>0?R.W+" lb":"Bodyweight"} × ${rng}</b>${R.W<=0?"":R.dir>0?` <em class="d up">▲ up from ${R.from}</em>`:R.dir<0?` <em class="d dn">▼ down from ${R.from}</em>`:` <em class="d eq">stay at ${R.from}</em>`}</span><span class="wu">Based on ${R.dates.map(short).join(", ")}</span>`:p?"":`<span>Working: pick a weight for ${rng} reps</span>`;
     const head=slot.o.length>1?`<select data-i="${i}" aria-label="Exercise choice">${slot.o.map(o=>`<option${o===cur.n?" selected":""}>${esc(o)}</option>`).join("")}</select>`:"";
     const last=L?`Last time (${nice(L.s.date)}): <b>${L.e.sets.filter(filled).map(t=>fmtSet(t,p,u)).join(", ")}</b>`:"No previous session for this one yet.";
     const cell=(t,pv,j,k,lab)=>{const [c,txt]=delta(t,pv,k);const W="w"+k,Rr="r"+k;const isPR=pb>0&&e1(t[W],t[Rr])>pb+0.01;
@@ -581,7 +611,7 @@ function sessionText(){
     lines.push(`\n${e.n}${slot?" ("+slot.t+")":" (extra)"}`);
     lines.push("  Today: "+(done.length?done.map(t=>fmtSet(t,p,u)).join(", "):"not done"));
     if(L)lines.push(`  Last (${short(L.s.date)}): `+L.e.sets.filter(filled).map(t=>fmtSet(t,p,u)).join(", "));
-    if(R&&R.W>0)lines.push(`  App target: ${R.W} lb × ${R.lo===R.hi?R.lo:R.lo+"-"+R.hi}`);
+    if(R&&R.W>0)lines.push(`  App target: ${R.W} lb × ${R.lo===R.hi?R.lo:R.lo+"-"+R.hi} (${R.dir>0?"up from":R.dir<0?"down from":"stay at"} ${R.from}; based on ${R.dates.map(short).join(", ")})`);
   });
   if(draft.notes.trim())lines.push("\nNotes: "+draft.notes.trim());
   lines.push("\n(Weights: plate-loaded machines/barbell = per side; preacher bar = plates only.)");
