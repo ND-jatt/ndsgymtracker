@@ -259,8 +259,6 @@ Preacher curls / Incline bench DB curls | 2×6-8
 Cable rope hammer curls / DB hammer curls | 2×6-8
 
 WED | Legs
-Barbell squats | 2×6-8
-Bulgarian split squats | 2×6-8
 Leg press | 2×6-8
 Barbell RDLs / Smith machine RDLs / DB RDLs | 2×6-8
 Calf raises | 3×8-10
@@ -347,7 +345,8 @@ function parsePlan(text){
 {const MIG=[
   t=>/Hammer Strength incline press/.test(t)?t:t.replace(/^Incline Smith bench press\s*\|/gm,"Incline Smith bench press / Hammer Strength incline press |"),
   t=>t.replace(/^Chest press machine\s*\|.*\r?\n?/gm,""),
-  t=>/DB shoulder press/.test(t)?t:t.replace(/^Shoulder press machine\s*\|/gm,"Shoulder press machine / DB shoulder press |")];
+  t=>/DB shoulder press/.test(t)?t:t.replace(/^Shoulder press machine\s*\|/gm,"Shoulder press machine / DB shoulder press |"),
+  t=>t.replace(/^(Barbell squats|Bulgarian split squats)\s*\|.*\r?\n?/gm,"")];
  const v=+S.planVer||0;for(let i=v;i<MIG.length;i++)S.planText=MIG[i](S.planText);if(v<MIG.length){S.planVer=MIG.length;persist()}}
 let PLAN=parsePlan(S.planText);
 
