@@ -357,10 +357,12 @@ let PLAN=parsePlan(S.planText);
 
 /* ---------- exercise helpers ---------- */
 const isPlank=n=>/plank/i.test(n);
+const isKg=n=>/lat pulldown|cable rows?\b/i.test(n); // these stacks are read in kg; everything else is lb
+const unit=n=>isKg(n)?"kg":"lb",kgTag=n=>isKg(n)?" (kg)":"";
 const isUni=n=>/single-arm|lateral raises|bulgarian|incline bench db curls/i.test(n);
 const rangeOf=t=>{const m=String(t).match(/×\s*(\d+)(?:\s*-\s*(\d+))?/);return m?[+m[1],+(m[2]||m[1])]:[6,8]};
 const INC=n=>/lateral/i.test(n)?2.5:5;
-const GRP=n=>/plank|push-up|leg raise|crunch|back ext|ab /i.test(n)?"core":/calf/i.test(n)?"calves":/squat|deadlift|rdl|leg press|leg ext|leg curl|lunge|hip thrust/i.test(n)?"legs":/curl/i.test(n)?"biceps":/pulldown|\brows?\b|pullover|face pull/i.test(n)?"back":/tricep|pushdown|close-grip|skull|dip/i.test(n)?"triceps":/bench|chest|flies|fly|incline press|pec/i.test(n)?"chest":/shoulder press|lateral|delt/i.test(n)?"shoulders":"other";
+const GRP=n=>/plank|push-up|leg raise|crunch|back ext|ab /i.test(n)?"core":/calf/i.test(n)?"calves":/squat|deadlift|rdl|leg press|leg ext|leg curl|lunge|hip thrust/i.test(n)?"legs":/curl/i.test(n)?"biceps":/pulldown|\brows?\b|pullover|face pull/i.test(n)?"back":/tricep|pushdown|close-grip|skull|dip/i.test(n)?"triceps":/bench|chest|flies|fly|incline press|pec/i.test(n)?"chest":/shoulder press|military|lateral|delt|front raise/i.test(n)?"shoulders":"other";
 const isCompound=n=>/press|\brows?\b|pulldown|squat|rdl|deadlift|pull-up|chin-up|\bdips?\b/i.test(n)&&!/pushdown|calf/i.test(n);
 const restFor=n=>S.rest==="auto"||S.rest==null?(isCompound(n)?150:90):(+S.rest||90);
 const rnd=(x,i)=>Math.max(i,Math.round(x/i)*i);
@@ -381,13 +383,18 @@ const before=s=>!(s.date>date||(s.date===date&&s.day===day));
    The session is still saved as date_DAY, and also remembers the second workout as day2. */
 const day2=()=>isDouble(date)&&day===dayFor(date)?nextKey(day):null;
 const allCore=k=>PLAN[k].x.length>0&&PLAN[k].x.every(s=>s.o.every(o=>GRP(o)==="core"));
+/* One-off workouts: replace the split's workout on one date only (k = the split day it stands in for). The split itself isn't changed. */
+const ONEOFF={"2026-12-28":{k:"SAT",n:"Side delts + biceps + forearms",drop:/shoulder press|tricep|pushdown|close-grip/i}}; // front delts + triceps were trained Dec 27
+const oneOff=(d,k)=>ONEOFF[d]&&ONEOFF[d].k===k?ONEOFF[d]:null;
 function curPlan(){
+  const O=oneOff(date,day);if(O&&!day2())return PLAN[day].x.filter(s=>!s.o.some(o=>O.drop.test(o)));
   const k2=day2();if(!k2)return PLAN[day].x;
   const a=[...PLAN[day].x];for(const s of PLAN[k2].x)if(!a.some(t=>t.o.some(o=>s.o.includes(o))))a.push(s);
   const core=s=>s.o.every(o=>GRP(o)==="core");
   return [...a.filter(s=>!core(s)),...a.filter(core)];
 }
-function titleOf(k,k2){
+function titleOf(k,k2,d){
+  if(!k2&&oneOff(d,k))return oneOff(d,k).n;
   if(!k2||!PLAN[k2])return PLAN[k]?.n||k;
   const [a,b]=allCore(k)&&!allCore(k2)?[k2,k]:[k,k2];
   return PLAN[a].n+" & "+PLAN[b].n+" (2\u00a0in\u00a01)";
@@ -423,7 +430,7 @@ function loadDraft(){
   saved.forEach((e,i)=>{if(!used.has(i)&&(e.sets.some(filled)||e.add))ex.push(e)});
   draft={date,day,...(k2?{day2:k2}:{}),notes:s?.notes||"",ex};dirty=false;
 }
-const alsoHTML=L=>(L&&L.length)?`<div class="also">Also logged today (see Extras):${L.map(e=>`<div><b>${esc(e.n)}</b>: ${e.sets.some(filled)?esc(e.sets.filter(filled).map(t=>fmtSet(t,isPlank(e.n),isUni(e.n))).join(", ")):"nothing logged yet"}</div>`).join("")}</div>`:"";
+const alsoHTML=L=>(L&&L.length)?`<div class="also">Also logged today (see Extras):${L.map(e=>`<div><b>${esc(e.n)}${kgTag(e.n)}</b>: ${e.sets.some(filled)?esc(e.sets.filter(filled).map(t=>fmtSet(t,isPlank(e.n),isUni(e.n))).join(", ")):"nothing logged yet"}</div>`).join("")}</div>`:"";
 function refreshAlso(i){const NP=curPlan().length;if(i<NP)return;const h=homeSlot(draft.ex[i].n),b=h>=0&&$("also"+h);if(b)b.innerHTML=alsoHTML(draft.ex.filter((e,j)=>j>=NP&&homeSlot(e.n)===h))}
 /* Extras (anything after the plan boxes) are linked to one plan box so that box can show "Also logged today".
    Order: listed as an option in that box > same movement (curl, row, press…) > same muscle group. */
@@ -453,8 +460,8 @@ function stepFrom(name,W,dir){
   const inc=INC(name),seen=new Set();
   for(const s of Object.values(S.sessions))for(const e of s.ex||[])if(e.n===name)for(const t of e.sets)for(const x of [t,...(t.d||[])])[x.w,x.w2].forEach(v=>{if(has(v)&&+v>0)seen.add(+v)});
   const ws=[...seen].sort((a,b)=>a-b);
-  if(dir>0){const n=ws.find(v=>v>W);return n!=null&&n<=W+2*inc?n:W+inc}
-  const p=[...ws].reverse().find(v=>v<W);return p!=null&&p>=W-2*inc?p:Math.max(inc,W-inc);
+  if(dir>0){const n=ws.find(v=>v>=W+inc/2);return n!=null&&n<=W+2*inc?n:W+inc}
+  const p=[...ws].reverse().find(v=>v<=W-inc/2);return p!=null&&p>=W-2*inc?p:Math.max(inc,W-inc);
 }
 function easeWeight(name,W){
   // About 10% lighter: a weight you've used that's 82-95% of W if there is one, else the nearest usual step below W.
@@ -469,7 +476,7 @@ function rec(name,t){
     if(H[0].s.date>=R.d)return recBase(name,t,R.d); // already back on this one: only sessions since the restart count
     if(date<=addDays(R.d,20)){
       const b=recBase(name,t);if(!b||b.W<=0)return b;
-      const old=b.dir>0?b.from:b.W,W=easeWeight(name,old);
+      const old=b.dir>0?b.from:b.W,W=b.dir>0?old:easeWeight(name,old); // if you were already ready to go up, the old weight is light enough
       return{...b,W,from:old,dir:W<old?-1:0,up:false,ease:true};
     }
   }
@@ -494,12 +501,12 @@ function recBase(name,t,since){
   if(missed&&Math.max(...atW.map(s=>s.r))<=lo-2&&reps(W)<lo-1&&prv<W)return{W:prv,dir:-1,up:false,lo,hi,from:W,dates};
   return{W,dir:0,up:false,lo,hi,from:W,dates};
 }
-function delta(cur,prev,k){
-  k=k||"";const W="w"+k,R="r"+k;
+function delta(cur,prev,k,un){
+  k=k||"";un=un||"lb";const W="w"+k,R="r"+k;
   if(!prev||!has(cur[R])||!has(prev[R]))return["",""];
   const cw=+cur[W]||0,pw=+prev[W]||0,cr=+cur[R],pr=+prev[R];
-  if(cw>pw)return["up","▲ +"+(cw-pw)+" lb"];
-  if(cw<pw)return["dn","▼ "+(cw-pw)+" lb"];
+  if(cw>pw)return["up","▲ +"+(cw-pw)+" "+un];
+  if(cw<pw)return["dn","▼ "+(cw-pw)+" "+un];
   if(cr>pr)return["up","▲ +"+(cr-pr)];
   if(cr<pr)return["dn","▼ "+(cr-pr)];
   return["eq","= same"];
@@ -513,7 +520,7 @@ function renderDays(){
 function renderLog(){
   renderDays();
   const rest=isRest(date)&&!S.sessions[sid()];
-  $("dayname").textContent=FULL[dow(date)]+" – "+(rest?"Rest day":titleOf(day,day2()));
+  $("dayname").textContent=FULL[dow(date)]+" – "+(rest?"Rest day":titleOf(day,day2(),date));
   $("notescard").style.display=$("askcard").style.display=$("addcard").style.display=rest?"none":"";
   if(rest){$("list").innerHTML=`<div class="card"><p class="empty">Day off. Your next workout picks up tomorrow.</p></div>`;return}
   $("notes").value=draft.notes||"";fillExList();
@@ -526,30 +533,30 @@ function renderLog(){
     const g=GRP(cur.n),first=g!=="core"&&g!=="other"&&!seen.has(g);seen.add(g);
     const R=rec(cur.n,slot.t),[lo,hi]=rangeOf(slot.t),inc=INC(cur.n),rng=lo===hi?lo:lo+"-"+hi;
     const wu=R&&R.W>0&&first?`<span class="wu">Warm-up: <b>${rnd(R.W*0.5,inc)} × 5-6</b> easy</span>`:first?`<span class="wu">Warm-up: 1 light set × 5-6</span>`:"";
-    const wk=R?`<span>Working: <b>${R.W>0?R.W+" lb":"Bodyweight"} × ${rng}</b>${R.W<=0?"":R.ease?` <em class="d eq">easing back in (was ${R.from})</em>`:R.dir>0?` <em class="d up">▲ up from ${R.from}</em>`:R.dir<0?` <em class="d dn">▼ down from ${R.from}</em>`:` <em class="d eq">stay at ${R.from}</em>`}</span><span class="wu">Based on ${R.dates.map(short).join(", ")}</span>`:p?"":`<span>Working: pick a weight for ${rng} reps</span>`;
+    const wk=R?`<span>Working: <b>${R.W>0?R.W+" "+unit(cur.n):"Bodyweight"} × ${rng}</b>${R.W<=0?"":R.ease?` <em class="d eq">easing back in (${R.W<R.from?"was":"stay at"} ${R.from})</em>`:R.dir>0?` <em class="d up">▲ up from ${R.from}</em>`:R.dir<0?` <em class="d dn">▼ down from ${R.from}</em>`:` <em class="d eq">stay at ${R.from}</em>`}</span><span class="wu">Based on ${R.dates.map(short).join(", ")}</span>`:p?"":`<span>Working: pick a weight for ${rng} reps</span>`;
     const head=slot.o.length>1?`<select data-i="${i}" aria-label="Exercise choice">${slot.o.map(o=>`<option${o===cur.n?" selected":""}>${esc(o)}</option>`).join("")}</select>`:"";
-    const last=L?`Last time (${nice(L.s.date)}): <b>${L.e.sets.filter(filled).map(t=>fmtSet(t,p,u)).join(", ")}</b>`:"No previous session for this one yet.";
-    const cell=(t,pv,j,k,lab)=>{const [c,txt]=delta(t,pv,k);const W="w"+k,Rr="r"+k;const isPR=pb>0&&e1(t[W],t[Rr])>pb+0.01;
+    const last=L?`Last time (${nice(L.s.date)}): <b>${L.e.sets.filter(filled).map(t=>fmtSet(t,p,u)).join(", ")}${kgTag(cur.n)}</b>`:"No previous session for this one yet.";
+    const cell=(t,pv,j,k,lab)=>{const [c,txt]=delta(t,pv,k,unit(cur.n));const W="w"+k,Rr="r"+k;const isPR=pb>0&&e1(t[W],t[Rr])>pb+0.01;
       return `<div class="row"><span class="sn">${lab}</span>
-      <input inputmode="decimal" data-i="${i}" data-j="${j}" data-f="${W}" value="${esc(t[W])}" placeholder="${pv&&has(pv[W])?esc(pv[W]):"lb"}" aria-label="Set ${lab} weight">
+      <input inputmode="decimal" data-i="${i}" data-j="${j}" data-f="${W}" value="${esc(t[W])}" placeholder="${pv&&has(pv[W])?esc(pv[W]):unit(cur.n)}" aria-label="Set ${lab} weight">
       <input inputmode="numeric" data-i="${i}" data-j="${j}" data-f="${Rr}" value="${esc(t[Rr])}" placeholder="${pv&&has(pv[Rr])?esc(pv[Rr]):p?"sec":"reps"}" aria-label="Set ${lab} ${p?"seconds":"reps"}">
       <span class="d ${c}" id="d${i}_${j}_${k||"x"}">${txt}${isPR?'<span class="pr">PR</span>':""}</span></div>`};
     // drop sets: any number per set, each one belongs to the set above it and counts as part of that one working set
     const dcell=(x,j,k,s2,lab,del)=>`<div class="row dropr"><span class="sn">${lab}</span>
-      <input inputmode="decimal" data-i="${i}" data-j="${j}" data-k="${k}" data-f="w${s2}" value="${esc(x["w"+s2])}" placeholder="lb" aria-label="Set ${j+1} drop ${k+1} weight">
+      <input inputmode="decimal" data-i="${i}" data-j="${j}" data-k="${k}" data-f="w${s2}" value="${esc(x["w"+s2])}" placeholder="${unit(cur.n)}" aria-label="Set ${j+1} drop ${k+1} weight">
       <input inputmode="numeric" data-i="${i}" data-j="${j}" data-k="${k}" data-f="r${s2}" value="${esc(x["r"+s2])}" placeholder="reps" aria-label="Set ${j+1} drop ${k+1} reps">
       ${del?`<button type="button" class="dx" data-ddel="${i}|${j}|${k}" aria-label="Remove this drop">✕</button>`:"<span></span>"}</div>`;
     const drops=(t,j)=>(t.d||[]).map((x,k)=>u?dcell(x,j,k,"","↳L",true)+dcell(x,j,k,"2","↳R",false):dcell(x,j,k,"","↳",true)).join("")+`<button type="button" class="dbtn" data-drop="${i}|${j}">+ Drop</button>`;
     const rows=cur.sets.map((t,j)=>{const pv=L&&L.e.sets[j],dr=drops(t,j);return (u?`<div class="pair">${cell(t,pv,j,"",(j+1)+"L")}${cell(t,pv,j,"2",(j+1)+"R")}</div>`:cell(t,pv,j,"",j+1))+dr}).join("");
     let sum="";
-    if(L&&!p){const a=vol(cur.sets),b=vol(L.e.sets);if(a>0&&b>0){const d=a-b;sum=`<div class="sum d ${d>0?"up":d<0?"dn":"eq"}" style="text-align:left">Total volume ${a.toLocaleString()} lb vs ${b.toLocaleString()} last time (${d>=0?"+":""}${d.toLocaleString()})</div>`}}
+    if(L&&!p){const a=vol(cur.sets),b=vol(L.e.sets);if(a>0&&b>0){const d=a-b;sum=`<div class="sum d ${d>0?"up":d<0?"dn":"eq"}" style="text-align:left">Total volume ${a.toLocaleString()} ${unit(cur.n)} vs ${b.toLocaleString()} last time (${d>=0?"+":""}${d.toLocaleString()})</div>`}}
     const alsoBox=`<div id="also${i}">${alsoHTML(also[i])}</div>`;
     const hs=i>=NP?homeSlot(cur.n):-1,link=hs>=0?`<div class="note" style="margin-top:4px">Goes with: ${esc(draft.ex[hs].n)} (plan)</div>`:"";
     const extra=!PX[i],xh=extra&&i===NP?`<h2 class="xhead">Extras today <span class="tgt">only saved for this date</span></h2>`:"";
     return `${xh}<div class="card${extra?" xcard":""}" id="ex${i}"><div class="ch"><h3>${slot.o.length>1?"Pick one":esc(cur.n)}</h3><span class="tgt">${extra?"extra":esc(slot.t)}</span></div>${head}${link}${alsoBox}
     ${wu||wk?`<div class="rec">${wu}${wk}</div>`:""}
     <div class="last">${last}</div>
-    <div class="row h"><span>Set</span><span>Weight (lb)</span><span>${p?"Seconds":"Reps"}</span><span>vs last</span></div>
+    <div class="row h"><span>Set</span><span>Weight (${unit(cur.n)})</span><span>${p?"Seconds":"Reps"}</span><span>vs last</span></div>
     ${rows}${sum}
     <div class="acts"><button type="button" class="btn" data-add="${i}">+ Set</button>${cur.sets.length>1?`<button type="button" class="btn" data-rm="${i}">− Set</button>`:""}${extra?`<button type="button" class="btn warn" data-xrm="${i}">Remove</button>`:""}</div></div>`;
   }).join("");
@@ -596,7 +603,7 @@ function mergeRemote(R){
   if(R.planText&&(R.planUpdated||0)>(S.planUpdated||0)&&confirmPlan(R.planText)){S.planText=R.planText;S.planUpdated=R.planUpdated;S.planVer=Math.max(+S.planVer||0,+R.planVer||0);PLAN=parsePlan(S.planText);ch=true}
   return ch;
 }
-function payload(){return{app:"rocky-gym",version:2,updated:new Date().toISOString(),note:"Sessions keyed date_DAY. Weights in lb; plate-loaded machines/barbell logged per side; preacher bar = plates only. r2/w2 = right side on single-arm/leg lifts.",sessions:S.sessions,body:S.body,deleted:S.deleted||{},bodyDel:S.bodyDel||{},planText:S.planText,planUpdated:S.planUpdated||0,planVer:S.planVer||0,skips:S.skips||[],skipsUpdated:S.skipsUpdated||0,doubles:S.doubles||[],doublesUpdated:S.doublesUpdated||0}}
+function payload(){return{app:"rocky-gym",version:2,updated:new Date().toISOString(),note:"Sessions keyed date_DAY. Weights in lb, except lat pulldowns and cable rows (seated, single-arm) in kg; plate-loaded machines/barbell logged per side; preacher bar = plates only. r2/w2 = right side on single-arm/leg lifts.",sessions:S.sessions,body:S.body,deleted:S.deleted||{},bodyDel:S.bodyDel||{},planText:S.planText,planUpdated:S.planUpdated||0,planVer:S.planVer||0,skips:S.skips||[],skipsUpdated:S.skipsUpdated||0,doubles:S.doubles||[],doublesUpdated:S.doublesUpdated||0}}
 async function syncNow(manual){
   if(!syncOn())return;if(syncing){syncAgain=true;return}
   syncing=true;clearTimeout(syncT);smsg("Syncing…");
@@ -628,16 +635,16 @@ $("syncoff").addEventListener("click",()=>{S.sync=null;persist();$("syncrepo").v
 
 /* ---------- copy for Claude ---------- */
 function sessionText(){
-  const lines=[`Rocky Gym – ${FULL[dow(date)]} (${titleOf(day,day2())}), ${nice(date)}`];
+  const lines=[`Rocky Gym – ${FULL[dow(date)]} (${titleOf(day,day2(),date)}), ${nice(date)}`];
   const PX=curPlan();draft.ex.forEach((e,i)=>{const slot=PX[i];const p=isPlank(e.n),u=isUni(e.n),L=lastFor(e.n),R=rec(e.n,slot?slot.t:"2×6-8");
     const done=e.sets.filter(filled);
-    lines.push(`\n${e.n}${slot?" ("+slot.t+")":" (extra)"}`);
+    lines.push(`\n${e.n}${kgTag(e.n)}${slot?" ("+slot.t+")":" (extra)"}`);
     lines.push("  Today: "+(done.length?done.map(t=>fmtSet(t,p,u)).join(", "):"not done"));
     if(L)lines.push(`  Last (${short(L.s.date)}): `+L.e.sets.filter(filled).map(t=>fmtSet(t,p,u)).join(", "));
-    if(R&&R.W>0)lines.push(`  App target: ${R.W} lb × ${R.lo===R.hi?R.lo:R.lo+"-"+R.hi} (${R.ease?"easing back in, was":R.dir>0?"up from":R.dir<0?"down from":"stay at"} ${R.from}; based on ${R.dates.map(short).join(", ")})`);
+    if(R&&R.W>0)lines.push(`  App target: ${R.W} ${unit(e.n)} × ${R.lo===R.hi?R.lo:R.lo+"-"+R.hi} (${R.ease?R.W<R.from?"easing back in, was":"easing back in, stay at":R.dir>0?"up from":R.dir<0?"down from":"stay at"} ${R.from}; based on ${R.dates.map(short).join(", ")})`);
   });
   if(draft.notes.trim())lines.push("\nNotes: "+draft.notes.trim());
-  lines.push("\n(Weights: plate-loaded machines/barbell = per side; preacher bar = plates only.)");
+  lines.push("\n(Weights in lb unless marked kg; plate-loaded machines/barbell = per side; preacher bar = plates only.)");
   return lines.join("\n");
 }
 $("copyai").addEventListener("click",async()=>{
@@ -668,7 +675,7 @@ $("list").addEventListener("input",e=>{
   const i=+t.dataset.i,j=+t.dataset.j,f=t.dataset.f;
   if(t.dataset.k!=null){draft.ex[i].sets[j].d[+t.dataset.k][f]=t.value.replace(/[^\d.]/g,"");refreshAlso(i);queueSave();return}
   draft.ex[i].sets[j][f]=t.value.replace(/[^\d.]/g,"");
-  const k=/2$/.test(f)?"2":"",L=lastFor(draft.ex[i].n),[c,txt]=delta(draft.ex[i].sets[j],L&&L.e.sets[j],k),d=$("d"+i+"_"+j+"_"+(k||"x"));
+  const k=/2$/.test(f)?"2":"",L=lastFor(draft.ex[i].n),[c,txt]=delta(draft.ex[i].sets[j],L&&L.e.sets[j],k,unit(draft.ex[i].n)),d=$("d"+i+"_"+j+"_"+(k||"x"));
   const pb=bestBefore(draft.ex[i].n),st=draft.ex[i].sets[j],isPR=pb>0&&e1(st["w"+k],st["r"+k])>pb+0.01;
   d.className="d "+c;d.innerHTML=txt+(isPR?'<span class="pr">PR</span>':"");
   if(c==="up"){d.classList.remove("flash");void d.offsetWidth;d.classList.add("flash")}
@@ -762,14 +769,14 @@ function renderProgress(){
     for(const s of sorted()){const e=(s.ex||[]).find(e=>e.n===n);if(!e||!e.sets.some(filled))continue;
       const best=e.sets.filter(filled).reduce((a,b)=>setBest(b)>setBest(a)?b:a);rows.push({d:s.date,e1:Math.round(setBest(best)),best,v:vol(e.sets),top:Math.max(...e.sets.map(x=>Math.max(+x.w||0,+x.w2||0)))})}
     const f=rows[0],l=rows[rows.length-1],pct=f&&f.e1?Math.round((l.e1-f.e1)/f.e1*100):0;
-    $("pstats").innerHTML=`<div class="stat"><small>Sessions</small><b>${rows.length}</b></div><div class="stat"><small>Est. 1RM now</small><b>${l.e1||"–"}</b></div><div class="stat"><small>Change since first</small><b class="d ${pct>0?"up":pct<0?"dn":"eq"}" style="font-size:24px">${pct>0?"+":""}${pct}%</b></div><div class="stat"><small>Heaviest weight</small><b>${Math.max(...rows.map(r=>r.top))}</b></div>`;
+    $("pstats").innerHTML=`<div class="stat"><small>Sessions</small><b>${rows.length}</b></div><div class="stat"><small>Est. 1RM now${kgTag(n)}</small><b>${l.e1||"–"}</b></div><div class="stat"><small>Change since first</small><b class="d ${pct>0?"up":pct<0?"dn":"eq"}" style="font-size:24px">${pct>0?"+":""}${pct}%</b></div><div class="stat"><small>Heaviest weight${kgTag(n)}</small><b>${Math.max(...rows.map(r=>r.top))}</b></div>`;
     lineChart($("psvg"),[{pts:rows.filter(r=>r.e1).map(r=>({x:t0(r.d),y:r.e1})),color:"var(--red)",dots:true}],{empty:"This one has no weighted sets yet"});
     $("ptable").innerHTML=`<table><thead><tr><th>Date</th><th>Best set</th><th>Est. 1RM</th><th>Volume</th></tr></thead><tbody>${rows.slice().reverse().map(r=>`<tr><td>${short(r.d)}</td><td>${esc(fmtSet(r.best,false,u))}</td><td>${r.e1||"–"}</td><td>${r.v.toLocaleString()}</td></tr>`).join("")}</tbody></table>`;
   }
   // PR table
   const pr={};for(const s of sorted())for(const e of s.ex||[]){if(isPlank(e.n))continue;for(const t of e.sets){const v=setBest(t);if(v>0&&(!pr[e.n]||v>pr[e.n].v))pr[e.n]={v,t,d:s.date,u:isUni(e.n)}}}
   const ks=Object.keys(pr).sort();
-  $("prs").innerHTML=ks.length?`<table><thead><tr><th>Exercise</th><th>Best set</th><th>Est. 1RM</th><th>Date</th></tr></thead><tbody>${ks.map(k=>`<tr><td style="white-space:normal">${esc(k)}</td><td>${esc(fmtSet(pr[k].t,false,pr[k].u))}</td><td>${Math.round(pr[k].v)}</td><td>${short(pr[k].d)}</td></tr>`).join("")}</tbody></table>`:`<p class="empty">Your best sets show up here.</p>`;
+  $("prs").innerHTML=ks.length?`<table><thead><tr><th>Exercise</th><th>Best set</th><th>Est. 1RM</th><th>Date</th></tr></thead><tbody>${ks.map(k=>`<tr><td style="white-space:normal">${esc(k)}${kgTag(k)}</td><td>${esc(fmtSet(pr[k].t,false,pr[k].u))}</td><td>${Math.round(pr[k].v)}</td><td>${short(pr[k].d)}</td></tr>`).join("")}</tbody></table>`:`<p class="empty">Your best sets show up here.</p>`;
 }
 $("pex").addEventListener("change",renderProgress);
 
@@ -798,8 +805,8 @@ $("blist").addEventListener("click",e=>{const b=e.target.closest("[data-bdel]");
 /* ---------- render: history ---------- */
 function renderHistory(){
   const list=sorted().reverse().filter(s=>(s.ex||[]).some(e=>e.sets.some(filled))||s.notes);
-  $("hist").innerHTML=list.length?list.map(s=>`<details><summary>${nice(s.date)} · ${esc(titleOf(s.day,s.day2))}</summary><div class="hx">
-    ${(s.ex||[]).filter(e=>e.sets.some(filled)).map(e=>`<p><b>${esc(e.n)}:</b> ${e.sets.filter(filled).map(t=>esc(fmtSet(t,isPlank(e.n),isUni(e.n)))).join(", ")}</p>`).join("")}
+  $("hist").innerHTML=list.length?list.map(s=>`<details><summary>${nice(s.date)} · ${esc(titleOf(s.day,s.day2,s.date))}</summary><div class="hx">
+    ${(s.ex||[]).filter(e=>e.sets.some(filled)).map(e=>`<p><b>${esc(e.n)}${kgTag(e.n)}:</b> ${e.sets.filter(filled).map(t=>esc(fmtSet(t,isPlank(e.n),isUni(e.n)))).join(", ")}</p>`).join("")}
     ${s.notes?`<p><i>${esc(s.notes)}</i></p>`:""}
     <div class="acts"><button type="button" class="btn" data-open="${esc(s.date)}|${esc(s.day)}">Open in log</button><button type="button" class="btn warn" data-del="${esc(s.date+"_"+s.day)}">Delete</button></div></div></details>`).join(""):`<p class="empty">Your logged sessions show up here.</p>`;
 }
@@ -844,7 +851,7 @@ function renderSched(){
   if(!$("skipdate").value)$("skipdate").value=t;
   if(!$("dbldate").value)$("dbldate").value=t;
   $("schedweek").innerHTML=`<table><tbody>${KEYS.map((_,i)=>{const d=addDays(ws,i);
-    return `<tr><td>${d===t?"<b>"+nice(d)+" (today)</b>":nice(d)}</td><td style="white-space:normal">${isRest(d)?"Rest day":esc(titleOf(dayFor(d),isDouble(d)?nextKey(dayFor(d)):null))}</td></tr>`}).join("")}</tbody></table>`;
+    return `<tr><td>${d===t?"<b>"+nice(d)+" (today)</b>":nice(d)}</td><td style="white-space:normal">${isRest(d)?"Rest day":esc(titleOf(dayFor(d),isDouble(d)?nextKey(dayFor(d)):null,d))}</td></tr>`}).join("")}</tbody></table>`;
 }
 function afterSched(msg){S.skipsUpdated=Date.now();persist();queueSync();if(!S.sessions[sid()])day=dayFor(date);loadDraft();renderSched();$("schedmsg").textContent=msg}
 $("skipbtn").addEventListener("click",()=>{
