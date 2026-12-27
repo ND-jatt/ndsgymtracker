@@ -383,18 +383,18 @@ const before=s=>!(s.date>date||(s.date===date&&s.day===day));
    The session is still saved as date_DAY, and also remembers the second workout as day2. */
 const day2=()=>isDouble(date)&&day===dayFor(date)?nextKey(day):null;
 const allCore=k=>PLAN[k].x.length>0&&PLAN[k].x.every(s=>s.o.every(o=>GRP(o)==="core"));
-/* One-off workouts: replace the split's workout on one date only (k = the split day it stands in for). The split itself isn't changed. */
-const ONEOFF={"2026-12-28":{k:"SAT",n:"Side delts + biceps + forearms",drop:/shoulder press|tricep|pushdown|close-grip/i}}; // front delts + triceps were trained Dec 27
-const oneOff=(d,k)=>ONEOFF[d]&&ONEOFF[d].k===k?ONEOFF[d]:null;
+/* Claude's tips: a note shown above one date's workout (k = the split day it's about). It never changes the workout itself. */
+const TIPS={"2026-12-28":{k:"SAT",t:["<b>Skip:</b> shoulder press, overhead tricep extensions and pushdowns. You hit front delts and triceps on Dec 27, and all three are back on Wednesday's push day.",
+  "<b>Do:</b> lateral raises, curls, hammer curls and reverse-grip curls. No drop sets, and stop 2-3 reps before failure.",
+  "<b>Really want to press?</b> 2 easy sets of 6-8 at about 60 lb, then skip shoulder press on Wednesday."]}};
+const tipHTML=()=>{const T=TIPS[date];return T&&T.k===day?`<div class="card" id="tip"><div class="ch"><h3>Claude's recommendation</h3></div>${T.t.map(x=>`<p style="margin:8px 0 0">${x}</p>`).join("")}</div>`:""};
 function curPlan(){
-  const O=oneOff(date,day);if(O&&!day2())return PLAN[day].x.filter(s=>!s.o.some(o=>O.drop.test(o)));
   const k2=day2();if(!k2)return PLAN[day].x;
   const a=[...PLAN[day].x];for(const s of PLAN[k2].x)if(!a.some(t=>t.o.some(o=>s.o.includes(o))))a.push(s);
   const core=s=>s.o.every(o=>GRP(o)==="core");
   return [...a.filter(s=>!core(s)),...a.filter(core)];
 }
-function titleOf(k,k2,d){
-  if(!k2&&oneOff(d,k))return oneOff(d,k).n;
+function titleOf(k,k2){
   if(!k2||!PLAN[k2])return PLAN[k]?.n||k;
   const [a,b]=allCore(k)&&!allCore(k2)?[k2,k]:[k,k2];
   return PLAN[a].n+" & "+PLAN[b].n+" (2\u00a0in\u00a01)";
@@ -520,14 +520,14 @@ function renderDays(){
 function renderLog(){
   renderDays();
   const rest=isRest(date)&&!S.sessions[sid()];
-  $("dayname").textContent=FULL[dow(date)]+" – "+(rest?"Rest day":titleOf(day,day2(),date));
+  $("dayname").textContent=FULL[dow(date)]+" – "+(rest?"Rest day":titleOf(day,day2()));
   $("notescard").style.display=$("askcard").style.display=$("addcard").style.display=rest?"none":"";
   if(rest){$("list").innerHTML=`<div class="card"><p class="empty">Day off. Your next workout picks up tomorrow.</p></div>`;return}
   $("notes").value=draft.notes||"";fillExList();
   if(!draft.ex.length){$("list").innerHTML=`<div class="card"><p class="empty">Nothing planned for this day. Add exercises under More → Edit your split.</p></div>`;return}
   const seen=new Set(),PX=curPlan(),NP=PX.length,also={};
   draft.ex.forEach((e,i)=>{if(i<NP)return;const h=homeSlot(e.n);if(h>=0)(also[h]=also[h]||[]).push(e)});
-  $("list").innerHTML=draft.ex.map((cur,i)=>{
+  $("list").innerHTML=tipHTML()+draft.ex.map((cur,i)=>{
     const slot=PX[i]||{o:[cur.n],t:"2×6-8",s:cur.sets.length};
     const p=isPlank(cur.n),u=isUni(cur.n),L=lastFor(cur.n),pb=bestBefore(cur.n);
     const g=GRP(cur.n),first=g!=="core"&&g!=="other"&&!seen.has(g);seen.add(g);
@@ -635,7 +635,7 @@ $("syncoff").addEventListener("click",()=>{S.sync=null;persist();$("syncrepo").v
 
 /* ---------- copy for Claude ---------- */
 function sessionText(){
-  const lines=[`Rocky Gym – ${FULL[dow(date)]} (${titleOf(day,day2(),date)}), ${nice(date)}`];
+  const lines=[`Rocky Gym – ${FULL[dow(date)]} (${titleOf(day,day2())}), ${nice(date)}`];
   const PX=curPlan();draft.ex.forEach((e,i)=>{const slot=PX[i];const p=isPlank(e.n),u=isUni(e.n),L=lastFor(e.n),R=rec(e.n,slot?slot.t:"2×6-8");
     const done=e.sets.filter(filled);
     lines.push(`\n${e.n}${kgTag(e.n)}${slot?" ("+slot.t+")":" (extra)"}`);
@@ -805,7 +805,7 @@ $("blist").addEventListener("click",e=>{const b=e.target.closest("[data-bdel]");
 /* ---------- render: history ---------- */
 function renderHistory(){
   const list=sorted().reverse().filter(s=>(s.ex||[]).some(e=>e.sets.some(filled))||s.notes);
-  $("hist").innerHTML=list.length?list.map(s=>`<details><summary>${nice(s.date)} · ${esc(titleOf(s.day,s.day2,s.date))}</summary><div class="hx">
+  $("hist").innerHTML=list.length?list.map(s=>`<details><summary>${nice(s.date)} · ${esc(titleOf(s.day,s.day2))}</summary><div class="hx">
     ${(s.ex||[]).filter(e=>e.sets.some(filled)).map(e=>`<p><b>${esc(e.n)}${kgTag(e.n)}:</b> ${e.sets.filter(filled).map(t=>esc(fmtSet(t,isPlank(e.n),isUni(e.n)))).join(", ")}</p>`).join("")}
     ${s.notes?`<p><i>${esc(s.notes)}</i></p>`:""}
     <div class="acts"><button type="button" class="btn" data-open="${esc(s.date)}|${esc(s.day)}">Open in log</button><button type="button" class="btn warn" data-del="${esc(s.date+"_"+s.day)}">Delete</button></div></div></details>`).join(""):`<p class="empty">Your logged sessions show up here.</p>`;
@@ -851,7 +851,7 @@ function renderSched(){
   if(!$("skipdate").value)$("skipdate").value=t;
   if(!$("dbldate").value)$("dbldate").value=t;
   $("schedweek").innerHTML=`<table><tbody>${KEYS.map((_,i)=>{const d=addDays(ws,i);
-    return `<tr><td>${d===t?"<b>"+nice(d)+" (today)</b>":nice(d)}</td><td style="white-space:normal">${isRest(d)?"Rest day":esc(titleOf(dayFor(d),isDouble(d)?nextKey(dayFor(d)):null,d))}</td></tr>`}).join("")}</tbody></table>`;
+    return `<tr><td>${d===t?"<b>"+nice(d)+" (today)</b>":nice(d)}</td><td style="white-space:normal">${isRest(d)?"Rest day":esc(titleOf(dayFor(d),isDouble(d)?nextKey(dayFor(d)):null))}</td></tr>`}).join("")}</tbody></table>`;
 }
 function afterSched(msg){S.skipsUpdated=Date.now();persist();queueSync();if(!S.sessions[sid()])day=dayFor(date);loadDraft();renderSched();$("schedmsg").textContent=msg}
 $("skipbtn").addEventListener("click",()=>{
