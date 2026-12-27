@@ -323,7 +323,12 @@ if(!S.doublesUpdated){S.doubles=["2026-12-12"];S.doublesUpdated=1797111900000;pe
 const isRest=d=>(S.skips||[]).includes(d);
 const isDouble=d=>(S.doubles||[]).includes(d);
 const nextKey=k=>KEYS[(KEYS.indexOf(k)+1)%7];
-const dayFor=d=>{const n=(S.skips||[]).filter(x=>x<d).length-(S.doubles||[]).filter(x=>x<d).length;return KEYS[((dow(d)-n)%7+7)%7]};
+// Restarts after time off: from date d on, the split starts again at slot k (earlier dates keep their old schedule),
+// and each exercise's first time back is about 10% lighter (for 3 weeks), then builds from the new sessions only.
+const RESTARTS=[{d:"2026-12-27",k:"FRI"}]; // Sun Dec 27: back to the gym with Chest + back
+const restartFor=d=>RESTARTS.filter(x=>x.d<=d).pop();
+const dayFor=d=>{const R=restartFor(d),inR=x=>x<d&&(!R||x>=R.d),n=(S.skips||[]).filter(inR).length-(S.doubles||[]).filter(inR).length;
+  const base=R?KEYS.indexOf(R.k)+dow(d)-dow(R.d):dow(d);return KEYS[((base-n)%7+7)%7]};
 const addDays=(d,n)=>{const x=parseD(d);x.setDate(x.getDate()+n);return ymd(x)};
 
 /* ---------- plan ---------- */
@@ -451,9 +456,28 @@ function stepFrom(name,W,dir){
   if(dir>0){const n=ws.find(v=>v>W);return n!=null&&n<=W+2*inc?n:W+inc}
   const p=[...ws].reverse().find(v=>v<W);return p!=null&&p>=W-2*inc?p:Math.max(inc,W-inc);
 }
+function easeWeight(name,W){
+  // About 10% lighter: a weight you've used that's 82-95% of W if there is one, else the nearest usual step below W.
+  const inc=INC(name),seen=[];
+  for(const s of Object.values(S.sessions))for(const e of s.ex||[])if(e.n===name)for(const t of e.sets)for(const x of [t,...(t.d||[])])[x.w,x.w2].forEach(v=>{if(+v>=W*0.82&&+v<=W*0.95)seen.push(+v)});
+  if(seen.length)return seen.reduce((a,b)=>Math.abs(b-W*0.9)<Math.abs(a-W*0.9)?b:a);
+  const x=Math.round(W*0.9/inc)*inc;return x<W&&x>0?x:Math.max(inc,W-inc);
+}
 function rec(name,t){
+  const R=restartFor(date),H=histFor(name,1);
+  if(R&&H.length){
+    if(H[0].s.date>=R.d)return recBase(name,t,R.d); // already back on this one: only sessions since the restart count
+    if(date<=addDays(R.d,20)){
+      const b=recBase(name,t);if(!b||b.W<=0)return b;
+      const old=b.dir>0?b.from:b.W,W=easeWeight(name,old);
+      return{...b,W,from:old,dir:W<old?-1:0,up:false,ease:true};
+    }
+  }
+  return recBase(name,t);
+}
+function recBase(name,t,since){
   if(isPlank(name))return null;
-  const H=histFor(name,3).map(h=>({...h,st:sessStats(h.e)})).filter(h=>h.st);if(!H.length)return null;
+  const H=histFor(name,3).filter(h=>!since||h.s.date>=since).map(h=>({...h,st:sessStats(h.e)})).filter(h=>h.st);if(!H.length)return null;
   const [lo,hi]=rangeOf(t),dates=H.map(h=>h.s.date),R2=H.slice(0,2);
   // newest session: within 1 rep of the range still counts (e.g. 25×7 on an 8-10 range keeps you at 25)
   const okW=(h,m)=>{const o=h.st.Sx.filter(s=>s.r>=m);return o.length?Math.max(...o.map(s=>s.w)):null};
@@ -502,7 +526,7 @@ function renderLog(){
     const g=GRP(cur.n),first=g!=="core"&&g!=="other"&&!seen.has(g);seen.add(g);
     const R=rec(cur.n,slot.t),[lo,hi]=rangeOf(slot.t),inc=INC(cur.n),rng=lo===hi?lo:lo+"-"+hi;
     const wu=R&&R.W>0&&first?`<span class="wu">Warm-up: <b>${rnd(R.W*0.5,inc)} × 5-6</b> easy</span>`:first?`<span class="wu">Warm-up: 1 light set × 5-6</span>`:"";
-    const wk=R?`<span>Working: <b>${R.W>0?R.W+" lb":"Bodyweight"} × ${rng}</b>${R.W<=0?"":R.dir>0?` <em class="d up">▲ up from ${R.from}</em>`:R.dir<0?` <em class="d dn">▼ down from ${R.from}</em>`:` <em class="d eq">stay at ${R.from}</em>`}</span><span class="wu">Based on ${R.dates.map(short).join(", ")}</span>`:p?"":`<span>Working: pick a weight for ${rng} reps</span>`;
+    const wk=R?`<span>Working: <b>${R.W>0?R.W+" lb":"Bodyweight"} × ${rng}</b>${R.W<=0?"":R.ease?` <em class="d eq">easing back in (was ${R.from})</em>`:R.dir>0?` <em class="d up">▲ up from ${R.from}</em>`:R.dir<0?` <em class="d dn">▼ down from ${R.from}</em>`:` <em class="d eq">stay at ${R.from}</em>`}</span><span class="wu">Based on ${R.dates.map(short).join(", ")}</span>`:p?"":`<span>Working: pick a weight for ${rng} reps</span>`;
     const head=slot.o.length>1?`<select data-i="${i}" aria-label="Exercise choice">${slot.o.map(o=>`<option${o===cur.n?" selected":""}>${esc(o)}</option>`).join("")}</select>`:"";
     const last=L?`Last time (${nice(L.s.date)}): <b>${L.e.sets.filter(filled).map(t=>fmtSet(t,p,u)).join(", ")}</b>`:"No previous session for this one yet.";
     const cell=(t,pv,j,k,lab)=>{const [c,txt]=delta(t,pv,k);const W="w"+k,Rr="r"+k;const isPR=pb>0&&e1(t[W],t[Rr])>pb+0.01;
@@ -610,7 +634,7 @@ function sessionText(){
     lines.push(`\n${e.n}${slot?" ("+slot.t+")":" (extra)"}`);
     lines.push("  Today: "+(done.length?done.map(t=>fmtSet(t,p,u)).join(", "):"not done"));
     if(L)lines.push(`  Last (${short(L.s.date)}): `+L.e.sets.filter(filled).map(t=>fmtSet(t,p,u)).join(", "));
-    if(R&&R.W>0)lines.push(`  App target: ${R.W} lb × ${R.lo===R.hi?R.lo:R.lo+"-"+R.hi} (${R.dir>0?"up from":R.dir<0?"down from":"stay at"} ${R.from}; based on ${R.dates.map(short).join(", ")})`);
+    if(R&&R.W>0)lines.push(`  App target: ${R.W} lb × ${R.lo===R.hi?R.lo:R.lo+"-"+R.hi} (${R.ease?"easing back in, was":R.dir>0?"up from":R.dir<0?"down from":"stay at"} ${R.from}; based on ${R.dates.map(short).join(", ")})`);
   });
   if(draft.notes.trim())lines.push("\nNotes: "+draft.notes.trim());
   lines.push("\n(Weights: plate-loaded machines/barbell = per side; preacher bar = plates only.)");
