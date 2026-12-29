@@ -384,9 +384,8 @@ const before=s=>!(s.date>date||(s.date===date&&s.day===day));
 const day2=()=>isDouble(date)&&day===dayFor(date)?nextKey(day):null;
 const allCore=k=>PLAN[k].x.length>0&&PLAN[k].x.every(s=>s.o.every(o=>GRP(o)==="core"));
 /* Claude's tips: a note shown above one date's workout (k = the split day it's about). It never changes the workout itself. */
-const TIPS={"2026-12-28":{k:"SAT",t:["<b>Skip:</b> shoulder press, overhead tricep extensions and pushdowns. You hit front delts and triceps on Dec 27, and all three are back on Wednesday's push day.",
-  "<b>Do:</b> lateral raises, curls, hammer curls and reverse-grip curls. No drop sets, and stop 2-3 reps before failure.",
-  "<b>Really want to press?</b> 2 easy sets of 6-8 at about 60 lb, then skip shoulder press on Wednesday."]}};
+const TIPS={"2026-12-29":{k:"SAT",t:["<b>Do the full workout.</b> You've had 2 days off since Dec 27, so shoulder press and triceps are fine again.",
+  "<b>Keep it easy:</b> no drop sets, and stop 2-3 reps before failure. If triceps still feel sore, do 1 set of each tricep exercise."]}};
 const tipHTML=()=>{const T=TIPS[date];return T&&T.k===day?`<div class="card" id="tip"><div class="ch"><h3>Claude's recommendation</h3></div>${T.t.map(x=>`<p style="margin:8px 0 0">${x}</p>`).join("")}</div>`:""};
 function curPlan(){
   const k2=day2();if(!k2)return PLAN[day].x;
